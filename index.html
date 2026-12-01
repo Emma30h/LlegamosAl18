@@ -609,12 +609,14 @@ button, summary, label.item { touch-action: manipulation; -webkit-tap-highlight-
       if (r === null) { sync = "token"; pie(); return; }
       var cambio = !!primera, estaba = sync;
       Object.keys(r).forEach(function (k) {
+        var vacioRemoto = !r[k].datos || !Object.keys(r[k].datos).length;
+        if (k === me && vacioRemoto) return;
         var n = unir(r[k].datos || {});
         if (k === me) { if (!dirty && !inflight && limpio(n) !== limpio(mia())) { docs[me] = n; cambio = true; } }
         else if (limpio(n) !== limpio(docs[k] || {})) { docs[k] = n; cambio = true; }
       });
       Object.keys(docs).forEach(function (k) { if (k !== me && k !== "local" && !r[k]) { delete docs[k]; if (view === k) view = me; cambio = true; } });
-      if (primera && !r[me] && tieneAvance(mia())) { dirty = true; vuelca(); }
+      if (primera && (!r[me] || !Object.keys(r[me].datos || {}).length) && tieneAvance(mia())) { dirty = true; vuelca(); }
       sync = dirty || inflight ? "saving" : "ok";
       if (cambio || estaba !== sync) refresca();
     }, function () { sync = "offline"; pie(); });
