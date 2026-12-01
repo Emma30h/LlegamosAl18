@@ -120,6 +120,12 @@ h1 { font-family: var(--display); font-weight: 700; font-size: clamp(38px, 7vw, 
 .gr { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 6px 13px; font-size: 13.5px; cursor: pointer; color: var(--muted); }
 .gr[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .gr:disabled { cursor: default; }
+.ses { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: 100%; }
+.ses.sep { border-top: 1px dashed var(--line); padding-top: 10px; }
+.ses-fila { display: flex; gap: 8px; align-items: center; }
+.ses-fila input { flex: 1 1 auto; }
+.ses-q, .ses-add { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; cursor: pointer; color: var(--muted); font-size: 13.5px; min-height: 40px; }
+.ses-add { color: var(--accent); border-color: var(--accent); }
 .pbar { flex: 1 1 120px; height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; min-width: 90px; }
 .pbar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
 .ptxt { font-size: 12.5px; color: var(--muted); }
@@ -364,7 +370,11 @@ button, summary, label.item { touch-action: manipulation; -webkit-tap-highlight-
     for (i = 0; i < 18; i++) { var r = d.days["d" + i]; if (!r) continue; if (r.sueno > 0) { ss += r.sueno; sc++; } if (r.gprot > 0) { ps += r.gprot; pc++; } }
     return { pct: a ? Math.round(tot / (a * 18) * 100) : 0, racha: racha, hoy: cnt(HOYI, d), a: a, sueno: sc ? Math.round(ss / sc * 10) / 10 : 0, prot: pc ? Math.round(ps / pc) : 0 };
   }
-  function ejList(r) { return Array.isArray(r.ej) ? r.ej : (r.ej ? [r.ej] : []); }
+  function ejViejo(r) { return Array.isArray(r.ej) ? r.ej : (r.ej ? [r.ej] : []); }
+  // Cada día puede tener varias sesiones de ejercicio: [{ ej: [grupos], det: "detalle" }]. Lo anterior (ej/det sueltos) cuenta como la primera.
+  function sesiones(r) { if (Array.isArray(r.ses) && r.ses.length) return r.ses; var v = ejViejo(r); return [{ ej: v, det: r.det || "" }]; }
+  function sesAsegura(rr) { if (!Array.isArray(rr.ses) || !rr.ses.length) { rr.ses = [{ ej: ejViejo(rr), det: rr.det || "" }]; delete rr.ej; delete rr.det; } return rr.ses; }
+  function ejList(r) { var out = []; sesiones(r).forEach(function (x) { (x.ej || []).forEach(function (g) { if (out.indexOf(g) < 0) out.push(g); }); }); return out; }
   function rachaHab(d, id, i) { var n = 0; while (i >= 0) { var r = d.days["d" + i]; if (r && r.h && r.h[id]) { n++; i--; } else break; } return n; }
 
   function cuenta() {
@@ -455,22 +465,32 @@ button, summary, label.item { touch-action: manipulation; -webkit-tap-highlight-
         ctrl.appendChild(el("span", "ctl", "Dormí")); ctrl.appendChild(hs); ctrl.appendChild(el("span", "ctl", "h")); ctrl.appendChild(st); pintaS();
       }
       if (hb.t === "ejercicio") {
-        var elegidos = ejList(r), chips = el("span", "chips");
-        EJERCICIOS.forEach(function (g) {
-          var on = elegidos.indexOf(g) >= 0, bt = el("button", "gr"); bt.type = "button"; bt.textContent = g; bt.disabled = !mio; bt.setAttribute("aria-pressed", on ? "true" : "false");
-          bt.onclick = function () {
-            var rr = rec(i), l = ejList(rr).slice(), p = l.indexOf(g);
-            if (p >= 0) l.splice(p, 1); else if (g === "Descanso") l = ["Descanso"]; else { l = l.filter(function (x) { return x !== "Descanso"; }); l.push(g); }
-            rr.ej = l; if (l.indexOf("Descanso") >= 0) rr.h.ejercicio = 1;
-            toca(); dia(false); refrescaDia();
-          };
-          chips.appendChild(bt);
+        var ses = sesiones(r), hayAlgo = ejList(r).length > 0 || ses.some(function (x) { return x.det; });
+        ses.forEach(function (se, n) {
+          var caja = el("span", "ses"); if (n > 0) caja.classList.add("sep");
+          if (ses.length > 1 || (mio && ses.length > 1)) { var tt = el("span", "ctl"); tt.textContent = "Sesión " + (n + 1); caja.appendChild(tt); }
+          var chips = el("span", "chips");
+          EJERCICIOS.forEach(function (g) {
+            var on = (se.ej || []).indexOf(g) >= 0, bt = el("button", "gr"); bt.type = "button"; bt.textContent = g; bt.disabled = !mio; bt.setAttribute("aria-pressed", on ? "true" : "false");
+            bt.onclick = function () {
+              var rr = rec(i), arr = sesAsegura(rr), cur = arr[n]; if (!cur) return;
+              var l = (cur.ej || []).slice(), p = l.indexOf(g);
+              if (p >= 0) l.splice(p, 1); else if (g === "Descanso") l = ["Descanso"]; else { l = l.filter(function (x) { return x !== "Descanso"; }); l.push(g); }
+              cur.ej = l; if (l.indexOf("Descanso") >= 0) rr.h.ejercicio = 1;
+              toca(); dia(false); refrescaDia();
+            };
+            chips.appendChild(bt);
+          });
+          caja.appendChild(chips);
+          var dt = document.createElement("input"); dt.type = "text"; dt.id = "ejdet" + n; dt.maxLength = 80; dt.disabled = !mio; dt.value = se.det || ""; dt.placeholder = "Ej.: 10 km, fútbol 1 h"; dt.setAttribute("aria-label", "Detalle del ejercicio, sesión " + (n + 1));
+          dt.oninput = function () { var cur = sesAsegura(rec(i))[n]; if (cur) { cur.det = dt.value; toca(); } };
+          var fila = el("span", "ses-fila"); fila.appendChild(dt);
+          if (mio && ses.length > 1) { var q = el("button", "ses-q", "Quitar"); q.type = "button"; q.setAttribute("aria-label", "Quitar la sesión " + (n + 1)); q.onclick = function () { var arr = sesAsegura(rec(i)); arr.splice(n, 1); toca(); dia(false); refrescaDia(); }; fila.appendChild(q); }
+          caja.appendChild(fila);
+          ctrl.appendChild(caja);
         });
-        ctrl.appendChild(chips);
-        var dt = document.createElement("input"); dt.type = "text"; dt.id = "ejdet"; dt.maxLength = 80; dt.disabled = !mio; dt.value = r.det || ""; dt.placeholder = "Ej.: 10 km, fútbol 1 h"; dt.setAttribute("aria-label", "Detalle del ejercicio");
-        dt.oninput = function () { rec(i).det = dt.value; toca(); };
-        ctrl.appendChild(dt);
-        if (mio && !elegidos.length) { var sg = el("span", "ptxt"); sg.textContent = "Sugerido: " + SUG[i % 7] + ". Podés elegir varios."; ctrl.appendChild(sg); }
+        if (mio && ses.length < 4) { var ag = el("button", "ses-add", "+ Otra sesión del día"); ag.type = "button"; ag.onclick = function () { sesAsegura(rec(i)).push({ ej: [], det: "" }); toca(); dia(false); }; ctrl.appendChild(ag); }
+        if (mio && !hayAlgo) { var sg = el("span", "ptxt"); sg.textContent = "Sugerido: " + SUG[i % 7] + ". Podés elegir varios y sumar otra sesión si entrenás dos veces o corrés además."; ctrl.appendChild(sg); }
       }
       if (hb.t === "proteina") {
         var sc = document.createElement("input"); sc.type = "number"; sc.min = 0; sc.max = 10; sc.inputMode = "numeric"; sc.placeholder = "0"; sc.disabled = !mio; sc.id = "scoops"; sc.setAttribute("aria-label", "Scoops de proteína"); sc.value = r.scoops ? r.scoops : "";
