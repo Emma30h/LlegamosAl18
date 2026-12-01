@@ -191,12 +191,13 @@ button, summary, label.item { touch-action: manipulation; -webkit-tap-highlight-
 .pantalla h1 { font-size: 34px; margin: 0; }
 .pantalla p { margin: 0; color: var(--muted); }
 .pantalla button { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px; padding: 14px 16px; min-height: 52px; font-size: 17px; font-weight: 600; cursor: pointer; }
+.pantalla .enlace { background: none; color: var(--muted); text-decoration: underline; font-size: 14px; font-weight: 400; min-height: 44px; }
 .priv { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 </style>
 </head>
 <body>
 <section id="bloqueo" class="pantalla" hidden><h1>Rumbo al 18</h1><p id="bloqueoTx"></p></section>
-<section id="quien" class="pantalla" hidden><h1>¿Quién sos?</h1><p>Se guarda en este teléfono, así la próxima vez entrás directo.</p><button type="button" id="soyE">Soy Emmanuel</button><button type="button" id="soyM">Soy Martín</button></section>
+<section id="quien" class="pantalla" hidden><h1>¿Quién sos?</h1><p id="quienTx"></p><button type="button" id="soyE">Soy Emmanuel</button><button type="button" id="soyM">Soy Martín</button><button type="button" id="quienOtro" class="enlace" hidden></button></section>
 
 <div class="wrap" id="app" hidden>
   <header class="top">
@@ -617,7 +618,7 @@ button, summary, label.item { touch-action: manipulation; -webkit-tap-highlight-
         else if (limpio(n) !== limpio(docs[k] || {})) { docs[k] = n; cambio = true; }
       });
       Object.keys(docs).forEach(function (k) { if (k !== me && k !== "local" && !r[k]) { delete docs[k]; if (view === k) view = me; cambio = true; } });
-      if (primera && (!r[me] || !Object.keys(r[me].datos || {}).length) && tieneAvance(mia())) { dirty = true; vuelca(); }
+      if (primera && !(r[me] && r[me].datos && r[me].datos.reclamado)) { mia().reclamado = true; dirty = true; vuelca(); }
       sync = dirty || inflight ? "saving" : "ok";
       if (cambio || estaba !== sync) refresca();
     }, function () { sync = "offline"; pie(); });
@@ -628,7 +629,7 @@ button, summary, label.item { touch-action: manipulation; -webkit-tap-highlight-
   function bloqueo(t) { $("bloqueoTx").textContent = t; $("bloqueo").hidden = false; $("app").hidden = true; $("quien").hidden = true; }
   function arrancar(slot) {
     $("quien").hidden = true; $("bloqueo").hidden = true; $("app").hidden = false;
-    me = slot; view = me; docs[me] = docs.local || vacio(); delete docs.local;
+    me = slot; view = me; docs[me] = docs.local || vacio(); delete docs.local; mia().reclamado = true;
     sel = HOYI; cuenta(); render(false);
     $("intencion").oninput = function () { if (!propia()) return; mia().intent = this.value; toca(); };
     leer(true); fotos();
@@ -642,9 +643,27 @@ button, summary, label.item { touch-action: manipulation; -webkit-tap-highlight-
     if (!TOKEN) { bloqueo("Falta el código del enlace. Abrí la app con el enlace completo que te pasaron, el que lleva un # y un código largo al final."); return; }
     var sl = null; try { sl = localStorage.getItem(SLOTK); } catch (e) {}
     if (sl === "emmanuel" || sl === "martin") { arrancar(sl); return; }
-    $("quien").hidden = false;
-    $("soyE").onclick = function () { try { localStorage.setItem(SLOTK, "emmanuel"); } catch (e) {} arrancar("emmanuel"); };
-    $("soyM").onclick = function () { try { localStorage.setItem(SLOTK, "martin"); } catch (e) {} arrancar("martin"); };
+    bloqueo("Un momento…");
+    rpc("rumbo_leer", { p_token: TOKEN, p_slot: "x" }).then(function (r) {
+      if (r === null) { bloqueo("El código del enlace no es válido. Pedí el enlace de nuevo."); return; }
+      var tomados = {}; Object.keys(r).forEach(function (k) { if ((r[k].datos || {}).reclamado) tomados[k] = 1; });
+      mostrarQuien(tomados);
+    }, function () { mostrarQuien({}); });
+  }
+  function elegir(slot) { try { localStorage.setItem(SLOTK, slot); } catch (e) {} arrancar(slot); }
+  function mostrarQuien(tomados) {
+    $("bloqueo").hidden = true; $("quien").hidden = false;
+    var e = $("soyE"), m = $("soyM"), otro = $("quienOtro"), tx = $("quienTx");
+    e.hidden = false; m.hidden = false; otro.hidden = true;
+    tx.textContent = "Se guarda en este teléfono, así la próxima vez entrás directo.";
+    e.onclick = function () { elegir("emmanuel"); }; m.onclick = function () { elegir("martin"); };
+    if (tomados.emmanuel && !tomados.martin) {
+      e.hidden = true; tx.textContent = "Emmanuel ya entró desde otro teléfono, así que vos sos Martín.";
+      otro.textContent = "Soy Emmanuel (es otro dispositivo mío)"; otro.onclick = function () { elegir("emmanuel"); }; otro.hidden = false;
+    } else if (tomados.martin && !tomados.emmanuel) {
+      m.hidden = true; tx.textContent = "Martín ya entró desde otro teléfono, así que vos sos Emmanuel.";
+      otro.textContent = "Soy Martín (es otro dispositivo mío)"; otro.onclick = function () { elegir("martin"); }; otro.hidden = false;
+    }
   }
   iniciar();
 })();
